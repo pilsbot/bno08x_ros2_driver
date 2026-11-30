@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -34,6 +35,16 @@ void expect_covariance_near(const Covariance & actual, const Covariance & expect
         EXPECT_NEAR(actual[i], expected[i], 1e-9 + relative * std::abs(expected[i]))
             << "element " << i;
     }
+}
+
+void expect_declared(const rclcpp::Node & node, const std::string & name,
+                     const Covariance & expected)
+{
+    const std::vector<double> declared = node.get_parameter(name).as_double_array();
+    ASSERT_EQ(declared.size(), expected.size()) << name;
+    Covariance actual;
+    std::copy(declared.begin(), declared.end(), actual.begin());
+    expect_covariance_near(actual, expected);
 }
 
 std::shared_ptr<rclcpp::Node> make_node(const std::vector<rclcpp::Parameter> & overrides)
@@ -237,14 +248,22 @@ TEST_F(ImuParameters, WrongSizeFallsBackToDefault)
         {"publish.imu.orientation_report", "game_rotation_vector"},
         {"publish.imu.orientation_covariance", std::vector<double>{1.0, 2.0, 3.0}},
         {"publish.imu.gyrometer_covariance", std::vector<double>(10, 1.0)},
+        {"publish.imu.linear_covariance", std::vector<double>{}},
     });
     const ImuConfig config = bno08x_driver::declare_imu_parameters(*node);
 
-    expect_covariance_near(
-        config.orientation_covariance,
-        bno08x_driver::default_orientation_covariance(OrientationReport::GameRotationVector));
-    expect_covariance_near(config.angular_velocity_covariance,
-                           bno08x_driver::default_angular_velocity_covariance());
+    const Covariance orientation =
+        bno08x_driver::default_orientation_covariance(OrientationReport::GameRotationVector);
+    const Covariance gyro = bno08x_driver::default_angular_velocity_covariance();
+    const Covariance accel = bno08x_driver::default_linear_acceleration_covariance();
+    expect_covariance_near(config.orientation_covariance, orientation);
+    expect_covariance_near(config.angular_velocity_covariance, gyro);
+    expect_covariance_near(config.linear_acceleration_covariance, accel);
+
+    // The declared parameters show the defaults in use, not the rejected overrides.
+    expect_declared(*node, "publish.imu.orientation_covariance", orientation);
+    expect_declared(*node, "publish.imu.gyrometer_covariance", gyro);
+    expect_declared(*node, "publish.imu.linear_covariance", accel);
 }
 
 TEST_F(ImuParameters, ShippedConfigKeepsUpstreamDefaults)

@@ -27,10 +27,11 @@ Covariance diagonal(double xx, double yy, double zz)
     return Covariance{xx, 0.0, 0.0, 0.0, yy, 0.0, 0.0, 0.0, zz};
 }
 
-void expect_covariance_near(const Covariance & actual, const Covariance & expected)
+void expect_covariance_near(const Covariance & actual, const Covariance & expected,
+                            double relative = 1e-6)
 {
     for (size_t i = 0; i < expected.size(); ++i) {
-        EXPECT_NEAR(actual[i], expected[i], 1e-9 + 1e-6 * std::abs(expected[i]))
+        EXPECT_NEAR(actual[i], expected[i], 1e-9 + relative * std::abs(expected[i]))
             << "element " << i;
     }
 }
@@ -244,6 +245,24 @@ TEST_F(ImuParameters, WrongSizeFallsBackToDefault)
         bno08x_driver::default_orientation_covariance(OrientationReport::GameRotationVector));
     expect_covariance_near(config.angular_velocity_covariance,
                            bno08x_driver::default_angular_velocity_covariance());
+}
+
+TEST_F(ImuParameters, ShippedConfigKeepsUpstreamDefaults)
+{
+    rclcpp::NodeOptions options;
+    options.arguments({"--ros-args", "--params-file", BNO08X_CONFIG_FILE});
+    auto node = std::make_shared<rclcpp::Node>("bno08x_driver", options);
+    const ImuConfig config = bno08x_driver::declare_imu_parameters(*node);
+
+    EXPECT_EQ(config.orientation_report, OrientationReport::RotationVector);
+    expect_covariance_near(
+        config.orientation_covariance,
+        bno08x_driver::default_orientation_covariance(OrientationReport::RotationVector));
+    // The yaml writes the data sheet values rounded to 3 digits.
+    expect_covariance_near(config.angular_velocity_covariance,
+                           bno08x_driver::default_angular_velocity_covariance(), 1e-3);
+    expect_covariance_near(config.linear_acceleration_covariance,
+                           bno08x_driver::default_linear_acceleration_covariance(), 1e-3);
 }
 
 // ------------------------------------------------------- message assembly

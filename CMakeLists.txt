@@ -103,6 +103,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_imu_config test/imu_config_test.cpp)
   if(TARGET test_imu_config)
     target_link_libraries(test_imu_config bno08x_imu_config)
+    target_compile_definitions(test_imu_config PRIVATE
+      BNO08X_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/config/bno085_i2c.yaml")
   endif()
 
   # Linter checks

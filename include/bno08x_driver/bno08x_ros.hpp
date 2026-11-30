@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <mutex>
 #include <chrono>
 #include <functional>
@@ -8,6 +9,7 @@
 #include <sensor_msgs/msg/imu.hpp>
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include "bno08x_driver/bno08x.hpp"
+#include "bno08x_driver/imu_config.hpp"
 #include "bno08x_driver/logger.h"
 #include "bno08x_driver/watchdog.hpp"
 #include "sh2/sh2.h"
@@ -29,9 +31,8 @@ private:
     // ROS Publishers
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher_;
     rclcpp::Publisher<sensor_msgs::msg::MagneticField>::SharedPtr mag_publisher_;
-    sensor_msgs::msg::Imu imu_msg_;
     sensor_msgs::msg::MagneticField mag_msg_;
-    uint8_t imu_received_flag_;
+    std::unique_ptr<bno08x_driver::ImuMessageAssembler> imu_assembler_;
 
     // ROS Timer
     rclcpp::TimerBase::SharedPtr poll_timer_;
@@ -50,6 +51,7 @@ private:
     int magnetic_field_rate_;
     bool publish_imu_;
     int imu_rate_;
+    bno08x_driver::ImuConfig imu_config_;
 
     bool publish_orientation_;
     bool publish_acceleration_;

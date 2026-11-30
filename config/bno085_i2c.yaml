@@ -19,5 +19,25 @@ bno08x_driver:
         rate: 100   # max 100 Hz
       imu:
         enabled: true
-        rate: 100   # max 400 Hz 
-                    # (anythihng above 100Hz depends on your hardware)
+        rate: 100   # max 400 Hz
+                    # (anything above 100Hz depends on your hardware)
+        # SH-2 report for the orientation:
+        #   rotation_vector:      accelerometer + gyroscope + magnetometer,
+        #                         heading referenced to magnetic north
+        #   game_rotation_vector: accelerometer + gyroscope, no magnetometer;
+        #                         yaw relative to start-up, drifts slowly
+        orientation_report: "rotation_vector"
+        # Covariances, row-major 3x3. Defaults from the BNO08X data sheet
+        # (1000-3927 v1.17, fig. 6-14). The orientation default follows
+        # orientation_report, so it is only set here to override it:
+        #   rotation_vector:      (3.5 deg)^2 = 3.73e-3 on every axis
+        #   game_rotation_vector: (2.5 deg)^2 = 1.90e-3 roll/pitch, pi^2 = 9.87 yaw
+        # orientation_covariance: [3.73e-3, 0.0, 0.0,
+        #                          0.0, 3.73e-3, 0.0,
+        #                          0.0, 0.0, 3.73e-3]
+        gyrometer_covariance:   [2.93e-3, 0.0, 0.0,     # (3.1 deg/s)^2
+                                 0.0, 2.93e-3, 0.0,
+                                 0.0, 0.0, 2.93e-3]
+        linear_covariance:      [0.09, 0.0, 0.0,        # (0.3 m/s^2)^2
+                                 0.0, 0.09, 0.0,
+                                 0.0, 0.0, 0.09]

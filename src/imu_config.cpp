@@ -41,19 +41,30 @@ rcl_interfaces::msg::ParameterDescriptor read_only(const std::string & descripti
     return descriptor;
 }
 
-/// Declares a 9-element covariance parameter; falls back to the default on a wrong size.
+/// Declares a 9-element covariance parameter. An override with the wrong size is
+/// ignored with a warning, so the declared parameter holds the default in use.
 Covariance declare_covariance(rclcpp::Node & node, const std::string & name,
                               const Covariance & default_value,
                               const std::string & description)
 {
-    const std::vector<double> value = node.declare_parameter<std::vector<double>>(
-        name, to_vector(default_value), read_only(description));
-    if (value.size() != default_value.size()) {
-        RCLCPP_WARN(node.get_logger(),
-                    "%s must have 9 elements (row-major 3x3), got %zu; using the default.",
-                    name.c_str(), value.size());
-        return default_value;
+    // The parameter is read-only and statically typed, so it cannot be redeclared
+    // after the fact; check the override before declaring.
+    bool ignore_override = false;
+    const auto & overrides = node.get_node_parameters_interface()->get_parameter_overrides();
+    const auto override_it = overrides.find(name);
+    if (override_it != overrides.end() &&
+        override_it->second.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY) {
+        const size_t size = override_it->second.get<std::vector<double>>().size();
+        if (size != default_value.size()) {
+            RCLCPP_WARN(node.get_logger(),
+                        "%s must have 9 elements (row-major 3x3), got %zu; using the default.",
+                        name.c_str(), size);
+            ignore_override = true;
+        }
     }
+
+    const std::vector<double> value = node.declare_parameter<std::vector<double>>(
+        name, to_vector(default_value), read_only(description), ignore_override);
     Covariance covariance;
     std::copy(value.begin(), value.end(), covariance.begin());
     return covariance;
@@ -136,9 +147,11 @@ ImuConfig declare_imu_parameters(rclcpp::Node & node)
                   "gyroscope; no heading reference)"));
     const auto report = parse_orientation_report(report_name);
     if (!report) {
-        throw std::invalid_argument(
-            std::string(kReportParam) + " must be '" + kRotationVectorName + "' or '" +
-            kGameRotationVectorName + "', got '" + report_name + "'");
+        const std::string message = std::string(kReportParam) + " must be '" +
+                                    kRotationVectorName + "' or '" +
+                                    kGameRotationVectorName + "', got '" + report_name + "'";
+        RCLCPP_ERROR(node.get_logger(), "%s", message.c_str());
+        throw std::invalid_argument(message);
     }
     config.orientation_report = *report;
 

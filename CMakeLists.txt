@@ -29,6 +29,18 @@ include_directories(
 # Add the sh2 directory to build separately
 add_subdirectory(include/sh2)
 
+# IMU message parameters and assembly, separate so they are unit-tested
+# without a device
+add_library(bno08x_imu_config STATIC src/imu_config.cpp)
+target_include_directories(bno08x_imu_config PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_compile_features(bno08x_imu_config PUBLIC cxx_std_17)
+ament_target_dependencies(bno08x_imu_config
+  "rclcpp"
+  "sensor_msgs"
+)
+
 set(SOURCES
   src/bno08x.cpp
   src/bno08x_ros.cpp
@@ -50,6 +62,7 @@ target_compile_features(bno08x_driver PUBLIC cxx_std_17)
 # Link against sh2 library
 target_link_libraries(bno08x_driver
   sh2_library
+  bno08x_imu_config
 )
 
 ament_target_dependencies(
@@ -85,6 +98,11 @@ if(BUILD_TESTING)
     target_include_directories(test_watchdog PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     )
+  endif()
+
+  ament_add_gtest(test_imu_config test/imu_config_test.cpp)
+  if(TARGET test_imu_config)
+    target_link_libraries(test_imu_config bno08x_imu_config)
   endif()
 
   # Linter checks

@@ -44,7 +44,10 @@ The default covariances are the dynamic accuracies of the
 | angular velocity | (3.1°/s)² = 2.93e-3 | gyroscope 3.1°/s |
 | linear acceleration | (0.3 m/s²)² = 0.09 | accelerometer 0.3 m/s² (the driver publishes `SH2_ACCELEROMETER`, gravity included) |
 
-A covariance parameter that does not have 9 elements is replaced by its default, with a warning.
+A covariance parameter that does not have 9 elements is replaced by its default, with a warning;
+`ros2 param get` then shows the default.
+Write every element as a float (`0.0`, not `0`): a list with integers is not a `double[9]`,
+and the node stops at start-up.
 
 ## Installation
 Clone the repository:

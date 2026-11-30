@@ -3,10 +3,6 @@
 #include "bno08x_driver/uart_interface.hpp"
 #include "bno08x_driver/spi_interface.hpp"
 
-constexpr uint8_t ROTATION_VECTOR_RECEIVED = 0x01;
-constexpr uint8_t ACCELEROMETER_RECEIVED   = 0x02;
-constexpr uint8_t GYROSCOPE_RECEIVED       = 0x04;
-
 BNO08xROS::BNO08xROS()
     : Node("bno08x_ros")
 {  
@@ -18,6 +14,8 @@ BNO08xROS::BNO08xROS()
         this->imu_publisher_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 10);
         RCLCPP_INFO(this->get_logger(), "IMU Publisher created");
         RCLCPP_INFO(this->get_logger(), "IMU Rate: %d", imu_rate_);
+        RCLCPP_INFO(this->get_logger(), "IMU Orientation Report: %s",
+                    bno08x_driver::to_string(imu_config_.orientation_report).c_str());
     }
 
     if (publish_magnetic_field_) {
@@ -28,7 +26,6 @@ BNO08xROS::BNO08xROS()
     }
 
     // Poll the sensor at the rate of the fastest sensor
-    this->imu_received_flag_ = 0;
     if(this->imu_rate_ < this->magnetic_field_rate_){
         this->poll_timer_ = this->create_wall_timer(
             std::chrono::milliseconds(1000/this->magnetic_field_rate_), // Hz to ms
@@ -126,6 +123,8 @@ void BNO08xROS::init_parameters() {
     this->declare_parameter<int>("publish.magnetic_field.rate", 100);
     this->declare_parameter<bool>("publish.imu.enabled", true);
     this->declare_parameter<int>("publish.imu.rate", 100);
+    this->imu_config_ = bno08x_driver::declare_imu_parameters(*this);
+    this->imu_assembler_ = std::make_unique<bno08x_driver::ImuMessageAssembler>(imu_config_);
 
     this->declare_parameter<bool>("i2c.enabled", true);
     this->declare_parameter<std::string>("i2c.bus", "/dev/i2c-7");
@@ -172,9 +171,10 @@ void BNO08xROS::init_sensor() {
         }
     }
     if (publish_imu_) {
-        if(!this->bno08x_->enable_report(SH2_ROTATION_VECTOR, 
+        if(!this->bno08x_->enable_report(bno08x_driver::sensor_id(imu_config_.orientation_report),
                                          1000000/this->imu_rate_)){              // Hz to us
-            RCLCPP_ERROR(this->get_logger(), "Failed to enable rotation vector sensor");
+            RCLCPP_ERROR(this->get_logger(), "Failed to enable %s sensor",
+                bno08x_driver::to_string(imu_config_.orientation_report).c_str());
         }
         if(!this->bno08x_->enable_report(SH2_ACCELEROMETER,
                                          1000000/this->imu_rate_)){              // Hz to us
@@ -214,34 +214,18 @@ void BNO08xROS::sensor_callback(void *cookie, sh2_SensorValue_t *sensor_value) {
 				this->mag_publisher_->publish(this->mag_msg_);
 			}
 			break;
-		case SH2_ROTATION_VECTOR:
-			this->imu_msg_.orientation.x = sensor_value->un.rotationVector.i;
-			this->imu_msg_.orientation.y = sensor_value->un.rotationVector.j;
-			this->imu_msg_.orientation.z = sensor_value->un.rotationVector.k;
-			this->imu_msg_.orientation.w = sensor_value->un.rotationVector.real;
-			imu_received_flag_ |= ROTATION_VECTOR_RECEIVED;
-			break;
-		case SH2_ACCELEROMETER:
-			this->imu_msg_.linear_acceleration.x = sensor_value->un.accelerometer.x;
-			this->imu_msg_.linear_acceleration.y = sensor_value->un.accelerometer.y;
-			this->imu_msg_.linear_acceleration.z = sensor_value->un.accelerometer.z;
-			imu_received_flag_ |= ACCELEROMETER_RECEIVED;
-			break;
-		case SH2_GYROSCOPE_CALIBRATED:
-			this->imu_msg_.angular_velocity.x = sensor_value->un.gyroscope.x;
-			this->imu_msg_.angular_velocity.y = sensor_value->un.gyroscope.y;
-			this->imu_msg_.angular_velocity.z = sensor_value->un.gyroscope.z;
-			imu_received_flag_ |= GYROSCOPE_RECEIVED;
-			break;
 		default:
+			// Orientation, accelerometer and gyroscope reports: the assembler
+			// returns the IMU message, covariances included, once all three arrived.
+			if (publish_imu_) {
+				auto imu_msg = this->imu_assembler_->add(*sensor_value);
+				if (imu_msg) {
+					imu_msg->header.frame_id = this->frame_id_;
+					imu_msg->header.stamp = this->get_clock()->now();
+					this->imu_publisher_->publish(*imu_msg);
+				}
+			}
 			break;
-	}
-
-	if(imu_received_flag_ == (ROTATION_VECTOR_RECEIVED | ACCELEROMETER_RECEIVED | GYROSCOPE_RECEIVED)){
-		this->imu_msg_.header.frame_id = this->frame_id_;
-		this->imu_msg_.header.stamp = this->get_clock()->now();
-		this->imu_publisher_->publish(this->imu_msg_);
-		imu_received_flag_ = 0;
 	}
 
 }

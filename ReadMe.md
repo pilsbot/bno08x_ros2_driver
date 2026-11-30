@@ -25,9 +25,29 @@ For more information, refer to the [datasheet](./docs/BNO080_085-Datasheet.pdf).
 | publish.magnetic_field.rate	| int	|100	|Rate at which to publish magnetic field data (Hz).|
 | publish.imu.enabled	|bool	|true	|Enable publishing of IMU data.|
 | publish.imu.rate	|int	|100	|Rate at which to publish IMU data (Hz).|
+| publish.imu.orientation_report	|string	|"rotation_vector"	|SH-2 report for the IMU orientation: `rotation_vector` (accelerometer, gyroscope and magnetometer; heading referenced to magnetic north) or `game_rotation_vector` (accelerometer and gyroscope; no magnetometer, yaw relative to start-up, drifts slowly).|
+| publish.imu.orientation_covariance	|double[9]	|see below	|Orientation covariance (rad², row-major 3x3). The default follows `orientation_report`.|
+| publish.imu.gyrometer_covariance	|double[9]	|diag 2.93e-3	|Angular velocity covariance ((rad/s)², row-major 3x3).|
+| publish.imu.linear_covariance	|double[9]	|diag 0.09	|Linear acceleration covariance ((m/s²)², row-major 3x3).|
 | i2c.enabled	|bool	|true	|Enable I2C communication.|
-| i2c.device	|string	|"/dev/i2c-7"	|I2C device path.|
+| i2c.bus	|string	|"/dev/i2c-7"	|I2C device path.|
 | i2c.address	|string	|"0x4A"	|I2C address of the BNO08x sensor.|
+
+### Covariances
+The default covariances are the dynamic accuracies of the
+[BNO08X data sheet](./docs/BNO080_085-Datasheet.pdf) (1000-3927 v1.17, fig. 6-14), squared:
+
+| Field | Default (diagonal) | Source |
+|-------|--------------------|--------|
+| orientation, `rotation_vector` | (3.5°)² = 3.73e-3 on every axis | rotation vector, rotation error 3.5° |
+| orientation, `game_rotation_vector` | (2.5°)² = 1.90e-3 roll and pitch, π² = 9.87 yaw | game rotation vector, non-heading error 2.5°; no heading reference |
+| angular velocity | (3.1°/s)² = 2.93e-3 | gyroscope 3.1°/s |
+| linear acceleration | (0.3 m/s²)² = 0.09 | accelerometer 0.3 m/s² (the driver publishes `SH2_ACCELEROMETER`, gravity included) |
+
+A covariance parameter that does not have 9 elements is replaced by its default, with a warning;
+`ros2 param get` then shows the default.
+Write every element as a float (`0.0`, not `0`): a list with integers is not a `double[9]`,
+and the node stops at start-up.
 
 ## Installation
 Clone the repository:
@@ -76,7 +96,7 @@ bno08x_driver:
     # (see documentation for more information)
     i2c:
       enabled: true
-      device: "/dev/i2c-18"
+      bus: "/dev/i2c-18"
       address: "0x4A"
 
     publish:
@@ -87,6 +107,7 @@ bno08x_driver:
       imu:
         enabled: true
         rate: 100   # max 400 Hz
+        orientation_report: "rotation_vector"   # or "game_rotation_vector"
 ```
 
 Launch the driver:
@@ -106,6 +127,8 @@ Currently, `I2C` communication interface is implemted and tested on Linux system
 The Core `BNO08x` implementation can be used in any C++ project on any platform by implementing the `CommInterface` for the respective platform.
 
 `BNO08xROS` is a wrapper class that uses the `BNO08x` class to provide ROS2 specific functionality.
+The IMU message parameters (orientation report, covariances) and the assembly of the IMU message
+from the SH-2 reports live in `imu_config.hpp`, so they are unit-tested without a device.
 
 The directory structure is as follows:
 ```plaintext
@@ -122,6 +145,7 @@ The directory structure is as follows:
 │   │   ├── bno08x_ros.hpp
 │   │   ├── comm_interface.hpp
 │   │   ├── i2c_interface.hpp
+│   │   ├── imu_config.hpp
 │   │   ├── logger.h
 │   │   ├── spi_interface.hpp
 │   │   └── uart_interface.hpp
@@ -147,6 +171,7 @@ The directory structure is as follows:
 └──  src
     ├── bno08x.cpp
     ├── bno08x_ros.cpp
+    ├── imu_config.cpp
     └── ros_node.cpp
 ```
 
